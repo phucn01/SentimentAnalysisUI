@@ -13,36 +13,100 @@ label_map = {
     1: "Trung lập",
     2: "Tích cực"
 }
+# @st.cache_resource
+# def load_all_models():
+#     from huggingface_hub import snapshot_download
+#     local_dir = snapshot_download(
+#         repo_id="phucn001/SentimentAnalysisModels",
+#         local_dir="./Models"
+#     )
+#
+#     # Load RandomForest
+#     rf_model = joblib.load(f"{local_dir}/RandomForest/model_random_forest_with_accent.pkl")
+#     tfidf = joblib.load(f"{local_dir}/RandomForest/tfidf_vectorizer_with_accent.pkl")
+#
+#     # Load PhoBERT
+#     phobert_tokenizer = AutoTokenizer.from_pretrained("vinai/phobert-base", use_fast=False)
+#     phobert_model = AutoModelForSequenceClassification.from_pretrained(
+#         "vinai/phobert-base",
+#         num_labels=3,
+#     )
+#     state_dict = torch.load(f"{local_dir}/Phobert_Train/phobert_model_KD.pt", map_location="cpu")
+#     phobert_model.load_state_dict(state_dict)
+#     phobert_model.to(torch.device("cuda" if torch.cuda.is_available() else "cpu"))
+#     phobert_model.eval()
+#
+#     # Load CNN-LSTM
+#     cnn_lstm_model = load_model(f"{local_dir}/CNNLSTM/best_model.h5", compile=False)
+#     cnn_lstm_tokenizer = joblib.load(f"{local_dir}/CNNLSTM/tokenizer.pkl")
+#     cnn_label_encoder = joblib.load(f"{local_dir}/CNNLSTM/label_encoder.pkl")
+#
+#     return rf_model, tfidf, phobert_tokenizer, phobert_model, cnn_lstm_model, cnn_lstm_tokenizer, cnn_label_encoder
 @st.cache_resource
 def load_all_models():
     from huggingface_hub import snapshot_download
-    local_dir = snapshot_download(
-        repo_id="phucn001/SentimentAnalysisModels",
-        local_dir="./Models"
-    )
+    import os
+    import time
 
-    # Load RandomForest
-    rf_model = joblib.load(f"{local_dir}/RandomForest/model_random_forest_with_accent.pkl")
-    tfidf = joblib.load(f"{local_dir}/RandomForest/tfidf_vectorizer_with_accent.pkl")
+    status_box = st.empty()
 
-    # Load PhoBERT
-    phobert_tokenizer = AutoTokenizer.from_pretrained("vinai/phobert-base", use_fast=False)
-    phobert_model = AutoModelForSequenceClassification.from_pretrained(
-        "vinai/phobert-base",
-        num_labels=3,
-    )
-    state_dict = torch.load(f"{local_dir}/Phobert_Train/phobert_model_KD.pt", map_location="cpu")
-    phobert_model.load_state_dict(state_dict)
-    phobert_model.to(torch.device("cuda" if torch.cuda.is_available() else "cpu"))
-    phobert_model.eval()
+    try:
+        status_box.info("Đang tải model từ HuggingFace, vui lòng chờ...")
 
-    # Load CNN-LSTM
-    cnn_lstm_model = load_model(f"{local_dir}/CNNLSTM/best_model.h5", compile=False)
-    cnn_lstm_tokenizer = joblib.load(f"{local_dir}/CNNLSTM/tokenizer.pkl")
-    cnn_label_encoder = joblib.load(f"{local_dir}/CNNLSTM/label_encoder.pkl")
+        local_dir = snapshot_download(
+            repo_id="phucn001/SentimentAnalysisModels",
+            local_dir="./Models"
+        )
 
-    return rf_model, tfidf, phobert_tokenizer, phobert_model, cnn_lstm_model, cnn_lstm_tokenizer, cnn_label_encoder
+        # Kiểm tra file bắt buộc
+        required_files = [
+            "RandomForest/model_random_forest_with_accent.pkl",
+            "RandomForest/tfidf_vectorizer_with_accent.pkl",
+            "Phobert_Train/phobert_model_KD.pt",
+            "CNNLSTM/best_model.h5",
+            "CNNLSTM/tokenizer.pkl",
+            "CNNLSTM/label_encoder.pkl"
+        ]
+        for f in required_files:
+            path = os.path.join(local_dir, f)
+            if not os.path.exists(path):
+                st.error(f"Thiếu file: {f} trong repo HuggingFace")
+                st.stop()
 
+        # Load RandomForest
+        rf_model = joblib.load(f"{local_dir}/RandomForest/model_random_forest_with_accent.pkl")
+        tfidf = joblib.load(f"{local_dir}/RandomForest/tfidf_vectorizer_with_accent.pkl")
+
+        # Load PhoBERT
+        phobert_tokenizer = AutoTokenizer.from_pretrained("vinai/phobert-base", use_fast=False)
+        phobert_model = AutoModelForSequenceClassification.from_pretrained(
+            "vinai/phobert-base",
+            num_labels=3,
+        )
+        try:
+            state_dict = torch.load(f"{local_dir}/Phobert_Train/phobert_model_KD.pt", map_location="cpu")
+            phobert_model.load_state_dict(state_dict)
+        except RuntimeError as e:
+            st.error(f"Lỗi load state_dict PhoBERT: {e}")
+            st.stop()
+
+        phobert_model.to(torch.device("cuda" if torch.cuda.is_available() else "cpu"))
+        phobert_model.eval()
+
+        # Load CNN-LSTM
+        cnn_lstm_model = load_model(f"{local_dir}/CNNLSTM/best_model.h5", compile=False)
+        cnn_lstm_tokenizer = joblib.load(f"{local_dir}/CNNLSTM/tokenizer.pkl")
+        cnn_label_encoder = joblib.load(f"{local_dir}/CNNLSTM/label_encoder.pkl")
+
+        status_box.success("Tải model thành công!")
+        time.sleep(2)
+        # Xóa thông báo
+        status_box.empty()
+        return rf_model, tfidf, phobert_tokenizer, phobert_model, cnn_lstm_model, cnn_lstm_tokenizer, cnn_label_encoder
+
+    except Exception as e:
+        status_box.error(f"Lỗi khi tải hoặc load model: {e}")
+        status_box.stop()
 rf_model, tfidf, phobert_tokenizer, phobert_model, cnn_lstm_model, cnn_lstm_tokenizer, cnn_label_encoder = load_all_models()
 
 MAX_LEN = 200
